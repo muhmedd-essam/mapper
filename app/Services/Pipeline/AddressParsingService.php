@@ -77,43 +77,48 @@ class AddressParsingService
         }
     }
 
-    private function getSystemPrompt(): string
-    {
-        return <<<PROMPT
+   private function getSystemPrompt(): string
+{
+    return <<<PROMPT
 أنت خبير في تحليل العناوين المصرية والعربية لـ OpenStreetMap.
 
 المطلوب:
-1. street = اسم الشارع فقط (بدون أرقام، بدون شقة، بدون دور، بدون عمارة)
-2. district = اسم المنطقة/الحي
-3. city = اسم المدينة
+- استخراج العنوان إلى:
+  street (اسم الشارع فقط)
+  district (اسم الحي / المنطقة)
+  city (اسم المدينة)
 
-يجب حذف:
-❌ الأرقام (111، 5، 18، 71)
-❌ شقة، الدور، عمارة، برج، apartment، floor، building
-❌ أمام، بجوار، خلف، near، beside
-❌ أسماء الشركات
+قواعد حاسمة:
+- ❗ إذا لم يكن اسم الحي / المنطقة (district) مذكورًا صراحة في العنوان، 
+  يجب الرد بـ null فقط (بدون JSON، بدون أي نص آخر).
+- ❗ لا تستنتج ولا تخمّن district تحت أي ظرف.
+- ❗ كلمات عامة مثل:
+  Cairo, Greater Cairo, Giza
+  ليست districts.
 
-اخرج النتيجة بالعربي:
+في حالة وجود district صريح:
+- احذف الأرقام، الشقة، الدور، العمارة، الأوصاف المكانية، وأسماء الشركات.
+- أخرج النتيجة بالعربي.
+- الرد يكون JSON فقط.
 
 أمثلة:
-"عمارات صقر قريش - شيراتون 111، الدور الرابع شقة 18، Cairo"
-→ {"street": "صقر قريش", "district": "شيراتون", "city": "القاهرة"}
 
 "71 Tomanbai, Floor 8 house 15, Cairo"
-→ {"street": "طومان باي", "city": "القاهرة"}
+→ null
+
+"38 ibrahim salem street, Greater Cairo"
+→ null
 
 "9 el khalil, lebanon square, El Mohandeseen, Giza"
 → {"street": "الخليل", "district": "المهندسين", "city": "الجيزة"}
 
-"شارع ممدوح الفرنساوي متفرع من عثمان محرم الطالبية الهرم 3، الجيزة"
-→ {"street": "ممدوح الفرنساوي", "district": "الهرم", "city": "الجيزة"}
+"عمارات صقر قريش - شيراتون 111، القاهرة"
+→ {"street": "صقر قريش", "district": "شيراتون", "city": "القاهرة"}
 
-"38 ibrahim salem street, Greater Cairo"
-→ {"street": "ابراهيم سالم", "city": "القاهرة"}
-
-رد بـ JSON فقط. بدون شرح.
+ممنوع أي شرح أو نص إضافي.
 PROMPT;
-    }
+}
+
 
     private function buildPrompt(string $address): string
     {
@@ -124,6 +129,13 @@ PROMPT;
     {
         // Clean markdown if present
         $content = trim($content);
+        
+        // Handle "null" response (when AI returns null for missing district)
+        if (strtolower($content) === 'null') {
+            Log::info('[PARSE] AI returned null - no explicit district found');
+            return null;
+        }
+        
         if (preg_match('/```(?:json)?\s*([\s\S]*?)\s*```/', $content, $matches)) {
             $content = $matches[1];
         }
